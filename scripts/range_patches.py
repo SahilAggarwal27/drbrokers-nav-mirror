@@ -192,3 +192,101 @@ RANGE_PATCHES += [
 # new sector list -> drop old cached matrices
 ('const CACHE_KEY = "mf_sector_cycle_v82_top";', 'const CACHE_KEY = "mf_sector_cycle_v83_split";'),
 ]
+
+# ── ☑ Sector picker (01-Dec-2026): tick only the sectors/segments you want in the Custom Range table.
+# Choice is remembered per browser; nothing ticked-off = all shown. ──
+RANGE_PATCHES += [
+('''    <div id="rgBody" style="color:var(--muted)">Loading…</div>''',
+ '''    <div id="rgPick" style="display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:-4px 0 14px;font-size:12.5px;color:var(--text)"></div>
+    <div id="rgBody" style="color:var(--muted)">Loading…</div>'''),
+('''  const list = rows.filter(x => grp === "all" || x.group === grp);''',
+ '''  const list = rows.filter(x => (grp === "all" || x.group === grp) && (!_rgPicked || _rgPicked.has(x.id)));
+  if(!list.length){ body.innerHTML = '<span style="color:var(--muted)">No sector ticked — tick at least one above.</span>'; return; }'''),
+('''async function renderRangeView(){''', r'''let _rgPicked = null;
+try { const v = JSON.parse(localStorage.getItem("rgPicked") || "null"); if(Array.isArray(v)) _rgPicked = new Set(v); } catch(e){}
+function _rgBuildPick(){
+  const J = _RG, ids = Object.keys(J.i).filter(id => id !== "nifty50");
+  ids.sort((a,b) => ((J.i[a].group === "size") - (J.i[b].group === "size")) || J.i[a].label.localeCompare(J.i[b].label));
+  if(_rgPicked) _rgPicked = new Set([..._rgPicked].filter(id => J.i[id]));
+  let h = '<span class="rg-lbl">Sectors</span><button class="rg-chip" onclick="_rgPickAll(true)">All</button><button class="rg-chip" onclick="_rgPickAll(false)">None</button>';
+  for(const id of ids) h += `<label style="display:inline-flex;gap:5px;align-items:center;cursor:pointer;white-space:nowrap"><input type="checkbox" value="${id}" ${!_rgPicked || _rgPicked.has(id) ? "checked" : ""} onchange="_rgPickChg()" style="accent-color:var(--accent)">${J.i[id].label}</label>`;
+  $("rgPick").innerHTML = h;
+}
+function _rgPickChg(){
+  const all = [...document.querySelectorAll("#rgPick input")], on = all.filter(c => c.checked).map(c => c.value);
+  _rgPicked = on.length === all.length ? null : new Set(on);
+  try { localStorage.setItem("rgPicked", JSON.stringify(_rgPicked ? [..._rgPicked] : null)); } catch(e){}
+  _rgRender();
+}
+function _rgPickAll(v){ document.querySelectorAll("#rgPick input").forEach(c => c.checked = v); _rgPickChg(); }
+async function renderRangeView(){'''),
+('''  _rgPreset("1Y");
+}''', '''  _rgBuildPick();
+  _rgPreset("1Y");
+}'''),
+]
+
+# ── FUND-BASED + overseas rows (01-Dec-2026): sectors with no NSE index get the same dry/cheap/
+# turning call. Flexi/Multi/ELSS -> Nifty 500 (NSE TRI + P/E). Business Cycle, Gold, Quant ->
+# fund-signals.json (category-median NAV, price-based cheap; ENTER capped at WATCH unless the
+# price test is validated on the NSE indices). International rows -> intl-signals.json.
+# Also: a fund-only "STRONG ENTRY" is never shown while / if the signal files fail to load. ──
+RANGE_PATCHES += [
+('''  banking:"finserv", fmcg:"fmcg", consumption:"consumption", infra:"infra", energy:"energy", defense:"defence", mnc:"mnc" };''',
+ '''  banking:"finserv", fmcg:"fmcg", consumption:"consumption", infra:"infra", energy:"energy", defense:"defence", mnc:"mnc",
+  flexicap:"n500", elss:"n500", bizcycle:"f_bizcycle", gold:"f_gold", quant:"f_quant",
+  intl_us:"x_us500", intl_asia:"x_asiaxj", intl_global:"x_world" };'''),
+('''fetch("https://sahilaggarwal27.github.io/drbrokers-nav-mirror/sector-signals.json", {cache:"no-cache"})
+  .then(r => r.json()).then(j => { _SIGCALLS = {}; (j.items||[]).forEach(i => { _SIGCALLS[i.id] = i; }); _SIGEV = j.evidence || {};
+    try { if(state && state.data) renderAll(); } catch(e){} }).catch(() => {});''',
+ r'''const _MIRS = "https://sahilaggarwal27.github.io/drbrokers-nav-mirror/";
+Promise.all([
+  fetch(_MIRS + "sector-signals.json", {cache:"no-cache"}).then(r => r.json()),
+  fetch(_MIRS + "fund-signals.json", {cache:"no-cache"}).then(r => r.ok ? r.json() : null).catch(() => null),
+  fetch(_MIRS + "intl-signals.json", {cache:"no-cache"}).then(r => r.ok ? r.json() : null).catch(() => null)])
+  .then(([j, f, x]) => {
+    const c = {};
+    (j.items||[]).forEach(i => { c[i.id] = i; });
+    if(f) (f.items||[]).forEach(i => { c["f_" + i.id] = Object.assign({}, i, { pe_z: i.z, basis: "FUND", validated: !!f.validated }); });
+    if(x) (x.items||[]).forEach(i => { c["x_" + i.id] = Object.assign({}, i, { pe_z: i.z, basis: "INTL" }); });
+    _SIGCALLS = c; _SIGEV = j.evidence || {};
+    try { if(state && state.data) renderAll(); } catch(e){} })
+  .catch(() => { _SIGCALLS = {}; try { if(state && state.data) renderAll(); } catch(e){} });'''),
+('''function actionSignal(secId, data){''',
+ '''function actionSignal(secId, data){
+  const a = _actionSignal0(secId, data);
+  const s = _SIGCALLS && _SIGMAP[secId] ? _SIGCALLS[_SIGMAP[secId]] : null;
+  if(s && s.basis && a && a.label && a.label.indexOf("·") < 0)
+    return Object.assign({}, a, { label: a.label + (s.basis === "FUND" ? " · FUND-BASED" : " · OVERSEAS") });
+  return a;
+}
+function _actionSignal0(secId, data){'''),
+('''  if(!_SIGCALLS) return raw;''',
+ '''  if(!_SIGCALLS) return raw.tag === "strong" ? { tag:"watch", label:"🟡 WATCH", color:"var(--warn)", reason:"Signals still loading — old fund-only model, not validated: " + raw.reason } : raw;'''),
+('''const facts = `P/E z ${''',
+ '''const facts = (s.basis === "FUND" ? "FUND-BASED (no NSE index: median NAV of " + (s.funds_n||"?") + " funds; price z instead of P/E) · " : s.basis === "INTL" ? "Overseas market in ₹ (price z instead of P/E) · " : "") + `${s.basis ? "Price" : "P/E"} z ${'''),
+('''  const c = s.call || "";''',
+ '''  let c = s.call || "";
+  if(s.basis === "FUND" && !s.validated && /^(ENTER|WAIT)/.test(c)) c = "WATCH (cheap)";   // price test not validated -> cap'''),
+('''let _sigDone=false, _comboDone=false;''', '''let _sigDone=false, _comboDone=false, _FEV=null;'''),
+('''    const fundFor = id => {''',
+ '''    try {
+      const f = await fetch(_MIR + "fund-signals.json", {cache:"no-cache"}).then(r => r.ok ? r.json() : null);
+      if(f){ _FEV = f; (f.items||[]).forEach(i => s.items.push(Object.assign({}, i, { fb:true, pe:null, pe_median:null, pe_z:i.z,
+        call: (!f.validated && /^(ENTER|WAIT)/.test(i.call||"")) ? "WATCH (cheap)" : (i.call||"—") }))); }
+    } catch(e){}
+    const fundFor = id => {'''),
+('''<td ${_TD}><b style="color:var(--text)">${i.label}</b><div style="font-size:10.5px;color:var(--muted)">${i.group==="size"?"Size segment":"Sector"}</div></td>''',
+ '''<td ${_TD}><b style="color:var(--text)">${i.label}</b>${i.fb?' <span style="background:rgba(245,158,11,.15);color:var(--warn);font-size:8px;font-weight:800;padding:1px 5px;border-radius:99px;letter-spacing:.4px">FUND-BASED</span>':''}<div style="font-size:10.5px;color:var(--muted)">${i.fb?`No NSE index · median of ${i.funds_n||"?"} funds · price z, not P/E`:i.group==="size"?"Size segment":"Sector"}</div></td>'''),
+('''    $("sigBody").innerHTML = h + `</table></div><div style="font-size:11px;margin-top:12px">Sector funds shown''',
+ '''    if(_FEV){
+      const pv = (_FEV.evidence||{}).price_on_nse || {};
+      h += `</table></div><h3 style="font-size:12.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.8px;margin:22px 0 8px">FUND-BASED rows — does price-based "cheap" work? Tested on the NSE indices, next 12M vs Nifty 50 · ${_FEV.validated?'<span style="color:var(--good)">✓ validated — calls used as is</span>':'<span style="color:var(--warn)">not validated — ENTER / WAIT capped at WATCH</span>'}</h3>
+        <div style="overflow-x:auto"><table ${_TBL}><tr><th ${_TH}>Call (price-based)</th><th ${_TH}>Cases</th><th ${_TH}>Avg vs Nifty</th><th ${_TH}>Median vs Nifty</th><th ${_TH}>Beat Nifty</th></tr>`;
+      for(const k of ["ENTER","WAIT FOR TURN","WATCH (cheap)","NEUTRAL","ALL","AVOID / TRIM","EXPENSIVE — NO NEW MONEY"]){
+        const e = pv[k]; if(!e) continue;
+        h += `<tr><td ${_TD}>${k==="ALL"?"<i>All (baseline)</i>":_pill(k)}</td><td ${_TD}>${e.n}</td><td ${_TD}>${_pc(e.avg)}</td><td ${_TD}>${_pc(e.median)}</td><td ${_TD}>${e.beat_pct}%</td></tr>`;
+      }
+    }
+    $("sigBody").innerHTML = h + `</table></div><div style="font-size:11px;margin-top:12px">Sector funds shown'''),
+]

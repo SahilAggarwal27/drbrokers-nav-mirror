@@ -23,6 +23,7 @@ IDX = {
   "large":       ("Large Cap (Nifty 100)", "size",  "NIFTY 100", "NIFTY 100"),
   "mid":         ("Mid Cap (Midcap 150)", "size",   "NIFTY MIDCAP 150", "NIFTY MIDCAP 150"),
   "small":       ("Small Cap (Smallcap 250)", "size","NIFTY SMALLCAP 250", "NIFTY SMLCAP 250"),
+  "n500":        ("Flexi / Multi / ELSS (Nifty 500)", "size", "NIFTY 500", "NIFTY 500"),
   "it":          ("IT", "sector",                  "NIFTY IT", "NIFTY IT"),
   "pharma":      ("Pharma", "sector",              "NIFTY PHARMA", "NIFTY PHARMA"),
   "finserv":     ("Financial Services", "sector",  "NIFTY FINANCIAL SERVICES", "NIFTY FIN SERVICE"),
@@ -160,6 +161,13 @@ def run(root):
     with open(os.path.join(root, "docs", "sector-signals.json"), "w") as fh:
         json.dump(out, fh, separators=(",", ":"))
     print("  sector-signals: " + ", ".join(f"{i['label']}={i['call']}" for i in out["items"][:6]))
+    # Same rules for sectors with NO NSE index (Business Cycle, Gold, Quant) — fund-based. Isolated.
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import build_fund_signals
+        build_fund_signals.run(root)
+    except Exception as e:
+        print(f"  build_fund_signals skipped: {e}")
     return True
 
 if __name__ == "__main__":
