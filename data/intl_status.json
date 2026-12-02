@@ -1,5 +1,5 @@
 {
-  "as_of": "2026-11-27",
+  "as_of": "2026-12-02",
   "help": "Edit when an AMC opens/closes a scheme. Values: open | limited | closed | suspended (suspended = existing SIPs also stopped). Any scheme not listed is treated as closed. ETFs trade on the exchange regardless.",
   "sources": [
     "Value Research, 19-Nov-2026 (status as on 19-Nov; Edelweiss healthcare paused SIPs restart 20-Nov)",
