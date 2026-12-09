@@ -1,7 +1,10 @@
 {
-  "as_of": "2026-12-02",
+  "as_of": "2026-12-09",
   "help": "Edit when an AMC opens/closes a scheme. Values: open | limited | closed | suspended (suspended = existing SIPs also stopped). Any scheme not listed is treated as closed. ETFs trade on the exchange regardless.",
   "sources": [
+    "Value Research, 2-Dec-2026 (status as on 2-Dec; HSBC new SIPs from 30-Nov, Edelweiss lumpsum from 7-Dec, ABSL/Franklin/Nippon SIP stops)",
+    "Upstox, 2-Dec-2026 (Edelweiss notice 1-Dec: 6 offshore funds reopen lumpsum 7-Dec, Rs 25,000/PAN/day)",
+    "Kotak Neo, 30-Nov-2026 (ABSL SIP/STP discontinuation; Franklin SIP/STP pause 1-Dec-2026 to 28-Feb-2027)",
     "Value Research, 19-Nov-2026 (status as on 19-Nov; Edelweiss healthcare paused SIPs restart 20-Nov)",
     "Value Research / 5paisa, status as on 4-Nov-2026 (Invesco suspension incl. existing SIPs)",
     "Value Research, 21-Oct-2026 (Edelweiss healthcare reopening)",
@@ -14,7 +17,20 @@
     "126351": {"lumpsum": "suspended", "sip": "suspended", "note": "From 4-Nov-2026 — even existing SIP instalments stopped"},
     "129187": {"lumpsum": "suspended", "sip": "suspended", "note": "From 4-Nov-2026 — even existing SIP instalments stopped"},
     "148613": {"lumpsum": "suspended", "sip": "suspended", "note": "From 4-Nov-2026 — even existing SIP instalments stopped"},
-    "115116": {"lumpsum": "closed", "sip": "closed", "note": "HSBC suspended fresh money from 26-Aug-2026"},
-    "107988": {"lumpsum": "closed", "sip": "closed", "note": "HSBC suspended fresh money from 26-Aug-2026"}
+    "115116": {"lumpsum": "closed", "sip": "limited", "note": "New monthly SIPs reopened 30-Nov-2026, capped Rs 25,000/month per investor; lumpsum still shut"},
+    "107988": {"lumpsum": "closed", "sip": "limited", "note": "New monthly SIPs reopened 30-Nov-2026, capped Rs 25,000/month per investor; lumpsum still shut"},
+    "140273": {"lumpsum": "limited", "sip": "closed", "note": "Lumpsum reopened 7-Dec-2026, capped Rs 25,000/PAN/day; new SIP closed (old paused SIPs cancelled Oct-2026)"},
+    "140328": {"lumpsum": "limited", "sip": "closed", "note": "Lumpsum reopened 7-Dec-2026, capped Rs 25,000/PAN/day; new SIP closed (old paused SIPs cancelled Oct-2026)"},
+    "140295": {"lumpsum": "limited", "sip": "closed", "note": "Lumpsum reopened 7-Dec-2026, capped Rs 25,000/PAN/day; new SIP closed (old paused SIPs cancelled Oct-2026)"},
+    "140242": {"lumpsum": "limited", "sip": "closed", "note": "Lumpsum reopened 7-Dec-2026, capped Rs 25,000/PAN/day; new SIP closed (old paused SIPs cancelled Oct-2026)"},
+    "148064": {"lumpsum": "limited", "sip": "closed", "note": "Lumpsum reopened 7-Dec-2026, capped Rs 25,000/PAN/day; new SIP closed (old paused SIPs cancelled Oct-2026)"},
+    "106873": {"lumpsum": "suspended", "sip": "suspended", "note": "Existing SIPs/STPs discontinued from 1-Dec-2026 (not just paused)"},
+    "132005": {"lumpsum": "suspended", "sip": "suspended", "note": "Existing SIPs/STPs discontinued from 1-Dec-2026 (not just paused)"},
+    "132138": {"lumpsum": "suspended", "sip": "suspended", "note": "Existing SIPs/STPs discontinued from 1-Dec-2026 (not just paused)"},
+    "106979": {"lumpsum": "suspended", "sip": "suspended", "note": "Existing SIP/STP instalments paused 1-Dec-2026 to 28-Feb-2027; auto-restart 1-Mar-2027"},
+    "116633": {"lumpsum": "suspended", "sip": "suspended", "note": "Existing SIP/STP instalments paused 1-Dec-2026 to 28-Feb-2027; auto-restart 1-Mar-2027"},
+    "149328": {"lumpsum": "closed", "sip": "closed", "note": "Existing SIP instalments pause from 12-Dec-2026 (then suspended); restart automatically when headroom returns"},
+    "130863": {"lumpsum": "closed", "sip": "closed", "note": "Existing SIP instalments pause from 12-Dec-2026 (then suspended); restart automatically when headroom returns"},
+    "134922": {"lumpsum": "closed", "sip": "closed", "note": "Existing SIP instalments pause from 12-Dec-2026 (then suspended); restart automatically when headroom returns"}
   }
 }
