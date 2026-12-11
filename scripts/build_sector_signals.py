@@ -10,6 +10,9 @@ Tested rule (monthly signals 2016-25, next-12M return vs Nifty 50):
   AVOID/TRIM = HOT (24M ahead of Nifty > 20% and P/E z > 0.5);  EXPENSIVE = P/E z > 2
   WATCH      = CHEAP only;  NEUTRAL = everything else
 Recent winners are never a buy signal (sector momentum showed no edge in the test).
+HIGH-CONVICTION BUY (added 11-Dec-2026; 20-yr test 2007-26, 12M vs Nifty 50: ~80% beat, median ~+16%):
+  cyclical sector (CYCLICAL set) AND DRY AND cheap (own P/E z < -0.5 OR P/E-relative-to-Nifty z < -0.5)
+  AND earnings (TRI / P/E proxy) down >= 5% over 12M.  Hold 12 months.  Rare: ~1 episode a year.
 The evidence table is recomputed on every run from the stored history.
 Monthly history persists in data/history/_sector_hist.dat; only the current year is re-fetched."""
 import os, sys, json, time, statistics as st, urllib.request
@@ -42,6 +45,10 @@ IDX = {
   "commodities": ("Commodities", "sector",         "NIFTY COMMODITIES", "NIFTY COMMODITIES"),
   "defence":     ("Defence", "sector",             "NIFTY INDIA DEFENCE", "NIFTY IND DEFENCE"),
 }
+
+# Cyclical sectors for the HIGH-CONVICTION BUY (defensives like FMCG / Media failed the test)
+CYCLICAL = {"metal", "commodities", "energy", "auto", "it", "bank", "psubank", "pharma", "infra", "cpse", "finserv"}
+HC_FROM = "2007-01"
 
 def sh(m, k):
     y, mo = map(int, m.split("-")); t = y * 12 + mo - 1 - k
@@ -100,8 +107,38 @@ def signals_at(hist, iid, t):
     if len(ph) < 48: return None
     sd = st.pstdev(ph) or 1e-9
     rel = lambda a: (T[t] / T[a]) / (N[t] / N[a]) - 1
-    return {"z": (P[t] - st.mean(ph)) / sd, "pe": P[t], "pe_median": st.median(ph),
-            "rel3": rel(sh(t, 3)), "rel6": rel(sh(t, 6)), "rel24": rel(sh(t, 24))}
+    out = {"z": (P[t] - st.mean(ph)) / sd, "pe": P[t], "pe_median": st.median(ph),
+           "rel3": rel(sh(t, 3)), "rel6": rel(sh(t, 6)), "rel24": rel(sh(t, 24)), "rz": None, "eps12": None}
+    NP = hist["nifty50"]["pe"]
+    rw = [P[k] / NP[k] for k in P if sh(t, 120) <= k <= t and k in NP and NP[k]]
+    if t in NP and NP[t] and len(rw) >= 48:
+        out["rz"] = (P[t] / NP[t] - st.mean(rw)) / (st.pstdev(rw) or 1e-9)
+    a = sh(t, 12)
+    if a in T and a in P and P[a] and P[t]:
+        out["eps12"] = (T[t] / P[t]) / (T[a] / P[a]) - 1   # earnings proxy: index level / P/E
+    return out
+
+def is_hc(iid, s):
+    """HIGH-CONVICTION BUY: cyclical + dry + cheap (own or vs Nifty) + earnings down >= 5% in 12M."""
+    if iid not in CYCLICAL or s.get("eps12") is None: return False
+    cheap = s["z"] < -0.5 or (s.get("rz") is not None and s["rz"] < -0.5)
+    return s["rel24"] < -0.10 and cheap and s["eps12"] <= -0.05
+
+def hc_evidence(hist):
+    """Backtest of the HIGH-CONVICTION BUY since 2007: next-12M return vs Nifty 50, by period."""
+    N = hist["nifty50"]["tri"]; v = {"2007-16": [], "2017-now": []}; ep = set()
+    for t in sorted(k for k in N if k >= HC_FROM):
+        f = sh(t, -12)
+        if f not in N: continue
+        for iid in CYCLICAL:
+            if iid not in hist: continue
+            s = signals_at(hist, iid, t); T = hist[iid]["tri"]
+            if not s or f not in T or not is_hc(iid, s): continue
+            v["2007-16" if t < "2017-01" else "2017-now"].append((T[f] / T[t]) / (N[f] / N[t]) - 1); ep.add((iid, t[:4]))
+    allv = v["2007-16"] + v["2017-now"]
+    st_ = lambda x: {"n": len(x), "median": round(100 * st.median(x), 1), "avg": round(100 * st.mean(x), 1),
+                     "beat_pct": round(100 * sum(r > 0 for r in x) / len(x))} if x else None
+    return {"since": HC_FROM, "sector_years": len(ep), "all": st_(allv), "periods": {k: st_(x) for k, x in v.items()}}
 
 def classify(s):
     dry, cheap, turn = s["rel24"] < -0.10, s["z"] < -0.5, s["rel3"] > 0
@@ -145,7 +182,9 @@ def run(root):
            "rules": {"dry": "24M return trails Nifty 50 by >10%", "cheap": "P/E z < -0.5 vs 10-yr history",
                      "turning": "3M return ahead of Nifty 50", "hot": "24M ahead >20% and P/E z > 0.5",
                      "exit": "P/E z > 2"},
-           "evidence": evidence(hist), "items": []}
+           "evidence": evidence(hist), "hc_evidence": hc_evidence(hist),
+           "hc_rule": "Cyclical sector + 24M trails Nifty 50 by >10% + cheap (P/E z < -0.5 vs own 10y, or vs Nifty) + earnings down >=5% in 12M. Hold 12 months.",
+           "items": []}
     for iid, (label, group, _, _) in IDX.items():
         if iid == "nifty50": continue
         s = signals_at(hist, iid, t)
@@ -154,6 +193,9 @@ def run(root):
         call, dry, cheap, turn = classify(s)
         out["items"].append({"id": iid, "label": label, "group": group, "call": call,
                              "dry": dry, "cheap": cheap, "turning": turn,
+                             "hc": is_hc(iid, s), "cyclical": iid in CYCLICAL,
+                             "rpe_z": None if s.get("rz") is None else round(s["rz"], 2),
+                             "eps12": None if s.get("eps12") is None else round(100 * s["eps12"], 1),
                              "pe": round(s["pe"], 1), "pe_median": round(s["pe_median"], 1), "pe_z": round(s["z"], 2),
                              "rel3": round(100 * s["rel3"], 1), "rel6": round(100 * s["rel6"], 1), "rel24": round(100 * s["rel24"], 1)})
     order = {"ENTER": 0, "WAIT FOR TURN": 1, "WATCH (cheap)": 2, "NEUTRAL": 3, "AVOID / TRIM": 4, "EXPENSIVE — NO NEW MONEY": 5, "INSUFFICIENT HISTORY": 6}
