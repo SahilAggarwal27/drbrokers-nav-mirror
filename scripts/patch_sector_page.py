@@ -203,7 +203,8 @@ async function primeNavHistory(codes, onProgress, force=false){
 ('''    <button class="view-tab on" data-view="heatmap">📊 Performance Matrix</button>''',
  '''    <button class="view-tab on" data-view="heatmap">📊 Performance Matrix</button>
     <button class="view-tab" data-view="sigview" style="border-color:var(--good)">🧭 Sector Signal</button>
-    <button class="view-tab" data-view="comboview" style="border-color:var(--good)">🧺 Fund Combo</button>'''),
+    <button class="view-tab" data-view="comboview" style="border-color:var(--good)">🧺 Fund Combo</button>
+    <button class="view-tab" data-view="themeview" style="border-color:#fbbf24">🗂 All Thematic Funds</button>'''),
 
 ('''  <div id="autoPortfolioView" style="display:none">''',
  '''  <div id="sigView" style="display:none">
@@ -211,6 +212,11 @@ async function primeNavHistory(codes, onProgress, force=false){
     <p style="color:var(--muted);font-size:12.5px;margin:0 0 14px;line-height:1.6"><b>Dry</b>: 24M return trails Nifty 50 by &gt;10%. <b>Cheap</b>: P/E &gt;0.5 SD below its 10-yr average. <b>Turning</b>: last 3M ahead of Nifty 50. <b>ENTER</b> = all three → SIP / staggered entry. <b>WAIT FOR TURN</b> = dry + cheap, still falling. <b>AVOID / TRIM</b> = 24M lead &gt;20% and P/E above average. Recent top performers are never a buy signal. NSE index TRI + P/E data; keep all sectoral funds within 10–15% of equity.</p>
     <p style="color:var(--muted);font-size:12.5px;margin:-6px 0 14px;line-height:1.6;border-left:3px solid #fbbf24;padding-left:10px">⭐ <b style="color:#fbbf24">HIGH-CONVICTION BUY</b> (lumpsum-worthy): <b>cyclical</b> sector (Metal, Commodities, Energy, Auto, IT, Banks, PSU Banks, Pharma, Infra, CPSE, Fin Services) + <b>dry</b> + <b>cheap</b> (P/E z &lt; −0.5 vs its own 10 yrs <i>or</i> vs Nifty) + <b>earnings down ≥5%</b> in 12M. Hold 12 months. Rare — about one episode a year. No signal = no new sector lumpsum; SIPs into cheap sectors are fine.</p>
     <div id="sigBody" style="color:var(--muted)">Loading…</div>
+  </div>
+  <div id="themeView" style="display:none">
+    <h2 style="font-size:14px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;margin:0 0 6px;font-weight:700">🗂 Every Sectoral / Thematic fund — what to do with it</h2>
+    <p style="color:var(--muted);font-size:12.5px;margin:0 0 14px;line-height:1.6"><b>Index-linked themes</b> follow their NSE index: <b>lumpsum only on ⭐ High-Conviction BUY</b>, <b>SIP when the index is cheap</b>; the fund is scored against that index. <b>Strategy funds</b> (Business Cycle, Quant, Special Opps, Innovation, Factor, Conglomerate…) rotate sectors themselves, so they are <b>not timed</b> — judged like a flexi-cap vs <b>Nifty 500 TRI</b>. <b>PASS</b> = beat the benchmark in ≥60% of rolling 12M windows (and 36M once ≥4 yrs old) with downside capture ≤105. <b>TOO NEW</b> = &lt;2 yrs of NAVs. Regular Growth plans, AMFI month-end NAVs.</p>
+    <div id="themeBody" style="color:var(--muted)">Loading…</div>
   </div>
   <div id="comboView" style="display:none">
     <h2 style="font-size:14px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;margin:0 0 6px;font-weight:700">🧺 Fund Combo — 2 Regular funds per category</h2>
@@ -223,6 +229,8 @@ async function primeNavHistory(codes, onProgress, force=false){
  '''  if(v === "autoportfolio") setTimeout(renderAutoPortfolio, 50);
   $("sigView").style.display = v==="sigview" ? "block" : "none";
   if(v === "sigview") setTimeout(renderSigView, 20);
+  $("themeView").style.display = v==="themeview" ? "block" : "none";
+  if(v === "themeview") setTimeout(renderThemeView, 20);
   $("comboView").style.display = v==="comboview" ? "block" : "none";
   if(v === "comboview") setTimeout(renderComboView, 20);'''),
 
@@ -265,6 +273,40 @@ async function renderSigView(){
     $("sigBody").innerHTML = h + `</table></div><div style="font-size:11px;margin-top:12px">Sector funds shown pass the sector-index test (beat their own NSE index in ≥60% of rolling 3Y windows); otherwise the sector index fund. Research output, not investment advice.</div>`;
     _sigDone = true;
   }catch(e){ $("sigBody").textContent = "Could not load sector signals: " + e.message; }
+}
+let _themeDone=false;
+async function renderThemeView(){
+  if(_themeDone) return;
+  try{
+    const d = await fetch(_MIR+"theme-funds.json",{cache:"no-cache"}).then(r=>r.json());
+    const V = v => { const c = v==="PASS"?"var(--good)":v==="FAIL"?"var(--bad)":"var(--muted)"; return `<b style="color:${c}">${v}</b>`; };
+    const n0 = (v,suf="%") => v==null?"—":`${v}${suf}`;
+    const row = (f, act) => `<tr><td ${_TD}><b style="color:var(--text)">${_short(f.name)}</b><div style="font-size:10.5px;color:var(--muted)">vs ${f.bench} · ${f.months} months${f.since?" since "+f.since:""}</div></td>
+      <td ${_TD}>${V(f.verdict)}</td><td ${_TD}>${n0(f.roll12_hit)}</td><td ${_TD}>${n0(f.roll36_hit)}</td><td ${_TD}>${n0(f.down_cap,"")}</td>
+      <td ${_TD}>${f.cagr_edge==null?"—":_pc(f.cagr_edge)}</td><td ${_TD}>${f.ret12==null?"—":_pc(f.ret12)} <span style="font-size:10.5px;color:var(--muted)">(bench ${f.bench12==null?"—":f.bench12+"%"})</span></td><td ${_TD} style="font-size:11.5px">${act(f)}</td></tr>`;
+    const head = `<tr><th ${_TH}>Fund</th><th ${_TH}>Verdict</th><th ${_TH}>Beat 12M</th><th ${_TH}>Beat 36M</th><th ${_TH}>Downside cap</th><th ${_TH}>CAGR edge</th><th ${_TH}>1Y return</th><th ${_TH}>What to do</th></tr>`;
+    const c = d.counts||{};
+    let h = `<div style="font-size:12px;margin-bottom:10px">Month-end <b style="color:var(--text)">${d.as_of}</b> · ${c.total} funds: <b style="color:var(--text)">${c.index}</b> index-linked · <b style="color:var(--text)">${c.strategy}</b> strategy · <b style="color:var(--text)">${c.international}</b> international · refreshed ${new Date(d.generated_ist).toLocaleString("en-IN")}</div>`;
+    h += `<h3 style="font-size:13px;color:var(--text);margin:16px 0 8px">Strategy funds — not timed, judged vs Nifty 500 TRI</h3>`;
+    const sAct = f => f.verdict==="PASS" ? '<span style="color:var(--good)">✅ SIP OK · lumpsum per market view</span>' : f.verdict==="FAIL" ? '<span style="color:var(--bad)">❌ No new money · hold existing, review</span>' : '<span style="color:var(--muted)">⏳ Too new — small SIP only if needed</span>';
+    for(const [g, fs] of Object.entries(d.strategy||{})){
+      const p = fs.filter(f=>f.verdict==="PASS").length;
+      h += `<details style="margin:0 0 8px"><summary style="cursor:pointer;color:var(--text);font-weight:600">${g} <span style="color:var(--muted);font-weight:400">· ${fs.length} funds · ${p} PASS</span></summary><div style="overflow-x:auto;margin-top:6px"><table ${_TBL}>${head}${fs.slice().sort((a,b)=>(b.cagr_edge??-99)-(a.cagr_edge??-99)).map(f=>row(f,sAct)).join("")}</table></div></details>`;
+    }
+    h += `<h3 style="font-size:13px;color:var(--text);margin:20px 0 8px">Index-linked themes — follow the NSE index call</h3>`;
+    const idx = Object.entries(d.index||{}).sort((a,b)=>(b[1].hc-a[1].hc)||(b[1].cheap-a[1].cheap)||a[1].label.localeCompare(b[1].label));
+    for(const [id, g] of idx){
+      const ins = /INSUFFICIENT/.test(g.call||"");
+      const lump = g.hc ? '<span style="color:#fbbf24;font-weight:700">⭐ LUMPSUM OK (high-conviction)</span>' : '<span style="color:var(--muted)">❌ no lumpsum</span>';
+      const sip = ins ? '<span style="color:var(--muted)">P/E history too short — fund verdict only</span>' : g.cheap ? '<span style="color:var(--good)">✅ SIP (cheap)</span>' : /AVOID|EXPENSIVE/.test(g.call) ? '<span style="color:var(--bad)">⏸ no new SIP</span>' : '<span style="color:#60a5fa">▶ continue SIP</span>';
+      const iAct = f => f.verdict==="FAIL" ? '<span style="color:var(--bad)">Fund lags its index — prefer a PASS fund / index fund</span>' : f.verdict==="PASS" ? '<span style="color:var(--good)">✅ good fund for this theme</span>' : '<span style="color:var(--muted)">⏳ too new to judge</span>';
+      const p = g.funds.filter(f=>f.verdict==="PASS").length;
+      h += `<details style="margin:0 0 8px"${g.hc?" open":""}><summary style="cursor:pointer;color:var(--text);font-weight:600">${g.label} ${_pill(g.call||"—")} <span style="font-weight:400;font-size:12px">${lump} · ${sip}${g.eps12!=null?` · earnings 12M ${g.eps12>=0?"+":""}${g.eps12}%`:""} · <span style="color:var(--muted)">${g.funds.length} funds · ${p} PASS</span></span></summary><div style="overflow-x:auto;margin-top:6px"><table ${_TBL}>${head}${g.funds.slice().sort((a,b)=>(b.cagr_edge??-99)-(a.cagr_edge??-99)).map(f=>row(f,iAct)).join("")}</table></div></details>`;
+    }
+    if((d.international||[]).length) h += `<h3 style="font-size:13px;color:var(--text);margin:20px 0 8px">International (${d.international.length}) — see the International tab</h3><div style="font-size:12px">${d.international.map(f=>_short(f.name)).join(" · ")}</div>`;
+    $("themeBody").innerHTML = h + `<div style="font-size:11px;margin-top:12px">Past rolling performance is not a guarantee. Check AUM, TER and manager tenure before recommending. Research output, not investment advice.</div>`;
+    _themeDone = true;
+  }catch(e){ $("themeBody").textContent = "Could not load thematic funds: " + e.message; }
 }
 async function renderComboView(){
   if(_comboDone) return;

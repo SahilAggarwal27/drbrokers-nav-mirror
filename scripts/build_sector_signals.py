@@ -44,10 +44,35 @@ IDX = {
   "cpse":        ("CPSE / PSU", "sector",          "NIFTY CPSE", "NIFTY CPSE"),
   "commodities": ("Commodities", "sector",         "NIFTY COMMODITIES", "NIFTY COMMODITIES"),
   "defence":     ("Defence", "sector",             "NIFTY INDIA DEFENCE", "NIFTY IND DEFENCE"),
+  # Thematic indices (added 11-Dec-2026) so every thematic fund maps to an NSE index. Names verified on
+  # niftyindices.com. Most have TRI back to 2008 but P/E only from ~2020-22, so their calls show
+  # INSUFFICIENT HISTORY until 48 months of P/E exist — they switch on automatically.
+  "pse":         ("PSE (PSU stocks)", "theme",     "NIFTY PSE", "NIFTY PSE"),
+  "services":    ("Services Sector", "theme",      "NIFTY SERVICES SECTOR", "NIFTY SERV SECTOR"),
+  "healthcare":  ("Healthcare", "theme",           "NIFTY HEALTHCARE", "NIFTY HEALTHCARE"),
+  "oilgas":      ("Oil & Gas", "theme",            "NIFTY OIL & GAS", "NIFTY OIL AND GAS"),
+  "consdur":     ("Consumer Durables", "theme",    "NIFTY CONSUMER DURABLES", "NIFTY CONSR DURBL"),
+  "pvtbank":     ("Private Banks", "theme",        "NIFTY PRIVATE BANK", "NIFTY PVT BANK"),
+  "manuf":       ("Manufacturing", "theme",        "NIFTY INDIA MANUFACTURING", "NIFTY INDIA MFG"),
+  "translog":    ("Transportation & Logistics", "theme", "NIFTY TRANSPORTATION & LOGISTICS", "NIFTY TRANS LOGIS"),
+  "housing":     ("Housing", "theme",              "NIFTY HOUSING", "NIFTY HOUSING"),
+  "digital":     ("India Digital", "theme",        "NIFTY INDIA DIGITAL", "NIFTY IND DIGITAL"),
+  "mobility":    ("Mobility", "theme",             "NIFTY MOBILITY", "NIFTY MOBILITY"),
+  "tourism":     ("Tourism", "theme",              "NIFTY INDIA TOURISM", "NIFTY IND TOURISM"),
+  "capmkt":      ("Capital Markets", "theme",      "NIFTY CAPITAL MARKETS", "NIFTY CAPITAL MKT"),
+  "chem":        ("Chemicals", "theme",            "NIFTY CHEMICALS", "NIFTY CHEMICALS"),
+  "ev":          ("EV & New-Age Auto", "theme",    "NIFTY EV & NEW AGE AUTOMOTIVE", "NIFTY EV"),
+  "rural":       ("Rural", "theme",                "NIFTY RURAL", "NIFTY RURAL"),
+  "noncyc":      ("Non-Cyclical Consumer", "theme","NIFTY NON-CYCLICAL CONSUMER", "NIFTY NONCYC CONS"),
+  "esg":         ("ESG (Nifty100 ESG)", "theme",   "NIFTY100 ESG", "NIFTY100 ESG"),
 }
 
 # Cyclical sectors for the HIGH-CONVICTION BUY (defensives like FMCG / Media failed the test)
-CYCLICAL = {"metal", "commodities", "energy", "auto", "it", "bank", "psubank", "pharma", "infra", "cpse", "finserv"}
+CYCLICAL = {"metal", "commodities", "energy", "auto", "it", "bank", "psubank", "pharma", "infra", "cpse", "finserv",
+            # thematic cyclicals (added 11-Dec-2026; not in the original 2007-26 test — tracked live)
+            "pse", "healthcare", "oilgas", "consdur", "pvtbank", "manuf", "translog", "housing", "digital",
+            "mobility", "tourism", "capmkt", "chem", "ev"}
+HC_TESTED = {"metal", "commodities", "energy", "auto", "it", "bank", "psubank", "pharma", "infra", "cpse", "finserv"}
 HC_FROM = "2007-01"
 
 def sh(m, k):
@@ -96,7 +121,11 @@ def refresh(root, hist):
             except Exception as ex:
                 print(f"  sector-signals: {tri_n} {y} failed ({ex})"); continue
             h["tri"].update(t); h["pe"].update(p)
-            if y < now.year: h["done"].append(y)
+            if y < now.year:
+                if t or p: h["done"].append(y)
+                else:
+                    em = h.setdefault("empty", {}); em[str(y)] = em.get(str(y), 0) + 1
+                    if em[str(y)] >= 3: h["done"].append(y)
     return hist
 
 def signals_at(hist, iid, t):
@@ -130,7 +159,7 @@ def hc_evidence(hist):
     for t in sorted(k for k in N if k >= HC_FROM):
         f = sh(t, -12)
         if f not in N: continue
-        for iid in CYCLICAL:
+        for iid in HC_TESTED:
             if iid not in hist: continue
             s = signals_at(hist, iid, t); T = hist[iid]["tri"]
             if not s or f not in T or not is_hc(iid, s): continue
@@ -210,6 +239,12 @@ def run(root):
         build_fund_signals.run(root)
     except Exception as e:
         print(f"  build_fund_signals skipped: {e}")
+    # Every Sectoral / Thematic fund mapped to an NSE index or scored as a strategy fund. Isolated.
+    try:
+        import build_theme_funds
+        build_theme_funds.run(root)
+    except Exception as e:
+        print(f"  build_theme_funds skipped: {e}")
     return True
 
 if __name__ == "__main__":
