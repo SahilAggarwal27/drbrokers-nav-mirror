@@ -217,13 +217,18 @@ SIP_PATCHES = [
   let late = false; try { late = /Late Bull/i.test((sectorPhase(secId, d) || {}).label || ""); } catch(e){}
   const G = "var(--good)", W = "var(--warn)", B = "var(--bad)", M = "var(--muted)", N = "#60a5fa";
   let sip, lump;
-  if(/ENTER|STRONG/.test(L)){ sip = ["✅ START / STEP-UP", G]; lump = ["✅ DEPLOY (or STP 3M)", G]; }
-  else if(/WAIT FOR TURN/.test(L)){ sip = ["✅ START SIP", G]; lump = ["⏳ WAIT FOR TURN", W]; }
-  else if(/WATCH \(cheap\)/.test(L)){ sip = acc && !late ? ["✅ START SIP · cheap, not timed", G] : late ? ["▶ CONTINUE, no new", N] : ["▶ CONTINUE", N]; lump = ["❌ NO — wait", M]; }
-  else if(/AVOID|TRIM|EXIT/.test(L)){ sip = ["⏸ NO NEW SIP", B]; lump = ["🔴 TRIM / EXIT", B]; }
-  else if(/EXPENSIVE/.test(L)){ sip = ["⏸ CONTINUE, no new", W]; lump = ["❌ NO", M]; }
-  else if(/WATCH/.test(L)){ sip = ["▶ CONTINUE", N]; lump = ["❌ NO — unvalidated", M]; }
-  else { sip = [late ? "▶ CONTINUE, no new" : "▶ CONTINUE", N]; lump = ["❌ NO", M]; }
+  // 11-Dec-2026 (20-yr backtest 2007-26): LUMPSUM only on the HIGH-CONVICTION BUY (~80% beat Nifty 12M);
+  // SIP follows cheapness (cheap-sector SIPs beat a Nifty SIP ~67% at 36M). Old ENTER no longer means lumpsum.
+  const hc = !!(s && s.hc);
+  const cheap = !!(s && (s.cheap || (s.rpe_z != null && s.rpe_z < -0.5)));
+  if(/AVOID|TRIM|EXIT/.test(L)) sip = ["⏸ NO NEW SIP", B];
+  else if(/EXPENSIVE/.test(L)) sip = ["⏸ CONTINUE, no new", W];
+  else if(hc || cheap || /ENTER|STRONG|WAIT FOR TURN/.test(L)) sip = [late ? "▶ CONTINUE, no new" : (hc ? "✅ START / STEP-UP" : "✅ START SIP · cheap"), late ? N : G];
+  else sip = [late ? "▶ CONTINUE, no new" : "▶ CONTINUE", N];
+  if(hc) lump = ["⭐ DEPLOY (or STP 3M) · high-conviction", G];
+  else if(/AVOID|TRIM|EXIT/.test(L)) lump = ["🔴 TRIM / EXIT", B];
+  else if(/ENTER|STRONG|WAIT FOR TURN/.test(L)) lump = ["❌ NO — not high-conviction", M];
+  else lump = ["❌ NO", M];
   return { sip, lump, sipScore: sc, acc };
 }
 function _actionSignalRaw(secId, data){'''),
