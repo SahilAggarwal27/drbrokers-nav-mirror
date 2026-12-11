@@ -16,7 +16,7 @@ import os, sys, json, time, statistics as st, urllib.request
 from datetime import datetime, timedelta, timezone
 
 IST = timezone(timedelta(hours=5, minutes=30))
-FIRST = 2012
+FIRST = 2003
 # id -> (label, group, TRI name, P/E name)
 IDX = {
   "nifty50":     ("Nifty 50 (benchmark)", "bench",  "NIFTY 50", "NIFTY 50"),
