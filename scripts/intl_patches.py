@@ -32,3 +32,4 @@ def register():
     if not any(o == INTL_PATCHES[0][0] for o, _ in m.PATCHES):
         m.PATCHES.extend(INTL_PATCHES)
     return True
+# Page-only patch file: a push touching only patch files triggers the fast "patch" build (~2-3 min).
