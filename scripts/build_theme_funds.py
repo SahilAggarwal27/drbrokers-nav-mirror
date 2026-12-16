@@ -208,7 +208,7 @@ def run(root, max_new=MAX_NEW):
         if kind == "index":
             it = items.get(iid, {})
             g = out["index"].setdefault(iid, {"label": it.get("label", iid), "call": it.get("call", "—"), "hc": bool(it.get("hc")),
-                                              "cheap": bool(it.get("cheap")) or (it.get("rpe_z") is not None and it["rpe_z"] < -0.5),
+                                              "cheap": bool(it.get("cheap")) or (it.get("rpe_z") is not None and it["rpe_z"] < -0.5), "sip_tier": it.get("sip_tier", "none"),
                                               "eps12": it.get("eps12"), "pe_z": it.get("pe_z"), "rel24": it.get("rel24"), "funds": []})
             g["funds"].append(f)
         else:

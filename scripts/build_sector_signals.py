@@ -237,7 +237,7 @@ def live_log(root, hist, items, t):
         if t not in T or t not in N: continue
         log["calls"].append({"month": t, "id": i["id"], "label": i["label"], "call": i["call"], "hc": bool(i.get("hc")),
                              "sip_cheap": bool(i.get("cheap")) or (i.get("rpe_z") is not None and i["rpe_z"] < -0.5),
-                             "tri": T[t], "nifty": N[t]})
+                             "sip_tier": i.get("sip_tier"), "tri": T[t], "nifty": N[t]})
     for c in log["calls"]:
         f = sh(c["month"], -12); T = hist.get(c["id"], {}).get("tri", {})
         if "rel12" not in c and f in T and f in N:
@@ -249,6 +249,7 @@ def live_log(root, hist, items, t):
                 "median": round(st.median(r), 1) if r else None,
                 "open": sorted({c["label"] for c in v if "rel12" not in c and c["month"] == t})}
     return {"started": log["started"], "high_conviction": summ(lambda c: c["hc"]),
+            "sip_pick": summ(lambda c: c.get("sip_tier") in ("strong", "top")),
             "sip_cheap": summ(lambda c: c["sip_cheap"]), "enter_old": summ(lambda c: c["call"] == "ENTER")}
 
 def run(root):
@@ -283,6 +284,24 @@ def run(root):
                              "eps12": None if s.get("eps12") is None else round(100 * s["eps12"], 1),
                              "pe": round(s["pe"], 1), "pe_median": round(s["pe_median"], 1), "pe_z": round(s["z"], 2),
                              "rel3": round(100 * s["rel3"], 1), "rel6": round(100 * s["rel6"], 1), "rel24": round(100 * s["rel24"], 1)})
+    # SIP tiers (16-Dec-2026; 24M SIP valued at 36M vs Nifty SIP, 2007-23; design 2007-15 / test 2016-23):
+    #   strong : cyclical + cheap (P/E, rel P/E, or P/B for book sectors) + earnings down >=5%  -> 82% beat (65% / 87%)
+    #   top    : the 2 sectors cheapest vs Nifty's P/E (relative P/E z)                          -> 71% beat (64% / 79%)
+    #   core   : size segments (Large / Mid / Small / Flexi) — SIP anytime, no timing signal
+    #   none   : everything else -> continue existing SIPs; random-sector baseline was 57%
+    secs = [i for i in out["items"] if i.get("group") == "sector" and i.get("rpe_z") is not None]
+    top2 = {i["id"] for i in sorted(secs, key=lambda x: x["rpe_z"])[:2]}
+    for i in out["items"]:
+        if i.get("group") in ("size", "bench"): i["sip_tier"] = "core"; continue
+        if i.get("call") in ("INSUFFICIENT HISTORY",) or i.get("call", "").startswith(("AVOID", "EXPENSIVE")): i["sip_tier"] = "none"; continue
+        cheap = (i.get("pe_z") is not None and i["pe_z"] < -0.5) or (i.get("rpe_z") is not None and i["rpe_z"] < -0.5) \
+            or (i["id"] in BOOK and i.get("pb_z") is not None and i["pb_z"] < -0.5)
+        if i["id"] in CYCLICAL and cheap and i.get("eps12") is not None and i["eps12"] <= -5: i["sip_tier"] = "strong"
+        elif i["id"] in top2: i["sip_tier"] = "top"
+        else: i["sip_tier"] = "none"
+    out["sip_rule"] = {"strong": "cyclical + cheap + earnings down >=5% (82% beat a Nifty SIP)",
+                       "top": "2 sectors cheapest vs Nifty P/E (71% beat a Nifty SIP)",
+                       "core": "size segment: SIP anytime", "none": "continue existing SIPs, no new"}
     order = {"ENTER": 0, "WAIT FOR TURN": 1, "WATCH (cheap)": 2, "NEUTRAL": 3, "AVOID / TRIM": 4, "EXPENSIVE — NO NEW MONEY": 5, "INSUFFICIENT HISTORY": 6}
     out["items"].sort(key=lambda x: (order.get(x["call"], 9), x.get("pe_z", 0)))
     try: out["live"] = live_log(root, hist, out["items"], t)
