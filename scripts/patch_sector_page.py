@@ -348,6 +348,23 @@ REQUIRED = {1, 3}  # the page is only worth publishing if the loader + fetch blo
 
 
 def run(root):
+    import sys
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    mode = os.environ.get("NAV_MODE", "full")
+    if mode in ("patch", "signals"):
+        # Fast run: data files were restored from Pages; only rebuild what changed, then re-patch.
+        if mode == "signals":
+            try:
+                import build_sector_signals
+                build_sector_signals.run(root)
+            except Exception as e:
+                print(f"  build_sector_signals skipped: {e}")
+        try:
+            import intl_patches
+            intl_patches.register()
+        except Exception as e:
+            print(f"  intl_patches skipped: {e}")
+        return _patch_page(root)
     # Refresh NSE sector TRI data first (index-first heat map). Isolated: a failure here
     # only means the page falls back to fund returns.
     try:
@@ -367,6 +384,10 @@ def run(root):
         build_sector_daily.run(root)
     except Exception as e:
         print(f"  build_sector_daily skipped: {e}")
+    return _patch_page(root)
+
+
+def _patch_page(root):
     req = urllib.request.Request(SRC_URL, headers={"User-Agent": "drbrokers-nav-mirror/1.0"})
     with urllib.request.urlopen(req, timeout=60) as r:
         s = r.read().decode("utf-8")

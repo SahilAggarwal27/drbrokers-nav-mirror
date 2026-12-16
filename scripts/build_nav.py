@@ -175,6 +175,50 @@ def ingest_seed():
     return n
 
 
+PAGES = "https://sahilaggarwal27.github.io/drbrokers-nav-mirror/"
+PAGE_MODS = ("patch_sector_page", "patch_dashboard_page")
+
+def write_file_list():
+    """docs/_files.json: every published file outside docs/mf, so a fast run can restore them."""
+    docs = os.path.join(ROOT, "docs"); out = []
+    for dp, dn, fn in os.walk(docs):
+        rel = os.path.relpath(dp, docs)
+        if rel == "mf" or rel.startswith("mf" + os.sep): continue
+        out += [os.path.normpath(os.path.join(rel, f)).replace(os.sep, "/") for f in fn if f != "_files.json"]
+    with open(os.path.join(docs, "_files.json"), "w") as fh: json.dump(sorted(out), fh)
+
+def restore_published():
+    """Fast runs: pull the last published data files back from GitHub Pages instead of rebuilding them."""
+    import concurrent.futures as cf
+    files = json.loads(urllib.request.urlopen(PAGES + "_files.json", timeout=60).read())
+    def get(f):
+        dst = os.path.join(ROOT, "docs", f); os.makedirs(os.path.dirname(dst), exist_ok=True)
+        for k in range(3):
+            try:
+                data = urllib.request.urlopen(PAGES + f, timeout=120).read()
+                with open(dst, "wb") as fh: fh.write(data)
+                return True
+            except Exception:
+                time.sleep(2 + 3 * k)
+        return False
+    with cf.ThreadPoolExecutor(8) as ex: ok = sum(ex.map(get, files))
+    print(f"  restored {ok}/{len(files)} published files from Pages")
+    return ok == len(files)
+
+def fast_main(mode):
+    """NAV_MODE=patch   : only page patch files changed -> restore data, re-patch pages (~2-3 min).
+       NAV_MODE=signals : sector/theme signal builders changed -> also rerun build_sector_signals (+fund/theme)."""
+    print(f"[{datetime.now(IST).isoformat()}] Fast build ({mode})…")
+    if not restore_published():
+        print("  restore incomplete — falling back to the full build"); os.environ["NAV_MODE"] = "full"; return main()
+    import importlib
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    for mod in PAGE_MODS:
+        try: importlib.import_module(mod).run(ROOT)
+        except Exception as e: print(f"  {mod} skipped: {e}", file=sys.stderr)
+    write_file_list()
+    print("  done (fast).")
+
 def main():
     print(f"[{datetime.now(IST).isoformat()}] Building NAV mirror…")
     tb_seeded = ingest_seed_tarball()
@@ -251,6 +295,7 @@ def main():
             importlib.import_module(mod).run(ROOT)
         except Exception as e:
             print(f"  {mod} skipped: {e}", file=sys.stderr)
+    write_file_list()
     print("  done.")
 
 
@@ -310,4 +355,5 @@ def _isdate(s):
 
 
 if __name__ == "__main__":
-    main()
+    _mode = os.environ.get("NAV_MODE", "full")
+    fast_main(_mode) if _mode in ("patch", "signals") else main()
