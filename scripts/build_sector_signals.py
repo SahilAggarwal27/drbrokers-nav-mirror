@@ -13,6 +13,8 @@ Recent winners are never a buy signal (sector momentum showed no edge in the tes
 HIGH-CONVICTION BUY (added 11-Dec-2026; 20-yr test 2007-26, 12M vs Nifty 50: ~80% beat, median ~+16%):
   cyclical sector (CYCLICAL set) AND DRY AND cheap (own P/E z < -0.5 OR P/E-relative-to-Nifty z < -0.5)
   AND earnings (TRI / P/E proxy) down >= 5% over 12M.  Hold 12 months.  Rare: ~1 episode a year.
+  16-Dec-2026: for banks / fin services / metals / commodities, P/B z < -0.5 (vs own 10 yrs) also counts as
+  cheap (P/E misleads when their earnings collapse). Test 2007-26: 82% beat, median +18.2%, 104 signals vs 80.
 The evidence table is recomputed on every run from the stored history.
 Monthly history persists in data/history/_sector_hist.dat; only the current year is re-fetched."""
 import os, sys, json, time, statistics as st, urllib.request
@@ -74,12 +76,16 @@ CYCLICAL = {"metal", "commodities", "energy", "auto", "it", "bank", "psubank", "
             "mobility", "tourism", "capmkt", "chem", "ev"}
 HC_TESTED = {"metal", "commodities", "energy", "auto", "it", "bank", "psubank", "pharma", "infra", "cpse", "finserv"}
 HC_FROM = "2007-01"
+BOOK = {"bank", "psubank", "finserv", "metal", "commodities"}   # P/B also counts as "cheap" for these
 
 def sh(m, k):
     y, mo = map(int, m.split("-")); t = y * 12 + mo - 1 - k
     return "%d-%02d" % (t // 12, t % 12 + 1)
 
 def fetch_pe(b, name, s, e):
+    return [(d, pe) for d, pe, _ in fetch_pepb(b, name, s, e)]
+
+def fetch_pepb(b, name, s, e):
     body = json.dumps({"cinfo": "{'name':'%s','startDate':'%s','endDate':'%s','indexName':'%s'}" % (
         name, s.strftime("%d-%b-%Y"), e.strftime("%d-%b-%Y"), name)}).encode()
     for k in range(3):
@@ -90,8 +96,11 @@ def fetch_pe(b, name, s, e):
             j = json.loads(b._op.open(req, timeout=60).read().decode())
             out = []
             for r in j or []:
-                try: out.append((datetime.strptime(r["DATE"].strip(), "%d %b %Y"), float(r["pe"])))
-                except (ValueError, KeyError, TypeError): pass
+                try: d = datetime.strptime(r["DATE"].strip(), "%d %b %Y"); pe = float(r["pe"])
+                except (ValueError, KeyError, TypeError): continue
+                try: pb = float(r.get("pb"))
+                except (ValueError, TypeError): pb = None
+                out.append((d, pe, pb))
             return out
         except Exception:
             time.sleep(2 + 3 * k)
@@ -110,6 +119,16 @@ def refresh(root, hist):
     import build_index_tri as b
     b._session()
     now = datetime.now(IST)
+    for iid in BOOK:
+        h = hist.get(iid)
+        if not h or h.get("pb_done"): continue
+        try:
+            for y in range(FIRST, now.year):
+                rows = fetch_pepb(b, IDX[iid][3], datetime(y, 1, 1), datetime(y, 12, 31)); time.sleep(0.2)
+                h.setdefault("pb", {}).update(month_last([(d, v) for d, _, v in rows if v]))
+            h["pb_done"] = True
+        except Exception as ex:
+            print(f"  sector-signals: P/B backfill {iid} failed ({ex})")
     for iid, (_, _, tri_n, pe_n) in IDX.items():
         h = hist.setdefault(iid, {"tri": {}, "pe": {}, "done": []})
         for y in range(FIRST, now.year + 1):
@@ -117,10 +136,13 @@ def refresh(root, hist):
             e = datetime(y, 12, 31) if y < now.year else now
             try:
                 t = month_last(b.fetch_tri(tri_n, datetime(y, 1, 1), e)); time.sleep(0.2)
-                p = month_last(fetch_pe(b, pe_n, datetime(y, 1, 1), e)); time.sleep(0.2)
+                rows = fetch_pepb(b, pe_n, datetime(y, 1, 1), e); time.sleep(0.2)
+                p = month_last([(d, v) for d, v, _ in rows])
+                pbm = month_last([(d, v) for d, _, v in rows if v])
             except Exception as ex:
                 print(f"  sector-signals: {tri_n} {y} failed ({ex})"); continue
             h["tri"].update(t); h["pe"].update(p)
+            if iid in BOOK: h.setdefault("pb", {}).update(pbm)
             if y < now.year:
                 if t or p: h["done"].append(y)
                 else:
@@ -142,6 +164,10 @@ def signals_at(hist, iid, t):
     rw = [P[k] / NP[k] for k in P if sh(t, 120) <= k <= t and k in NP and NP[k]]
     if t in NP and NP[t] and len(rw) >= 48:
         out["rz"] = (P[t] / NP[t] - st.mean(rw)) / (st.pstdev(rw) or 1e-9)
+    B = hist[iid].get("pb", {}); out["bz"] = None
+    bw = [B[k] for k in B if sh(t, 120) <= k <= t]
+    if t in B and len(bw) >= 48:
+        out["bz"] = (B[t] - st.mean(bw)) / (st.pstdev(bw) or 1e-9)
     a = sh(t, 12)
     if a in T and a in P and P[a] and P[t]:
         out["eps12"] = (T[t] / P[t]) / (T[a] / P[a]) - 1   # earnings proxy: index level / P/E
@@ -150,7 +176,8 @@ def signals_at(hist, iid, t):
 def is_hc(iid, s):
     """HIGH-CONVICTION BUY: cyclical + dry + cheap (own or vs Nifty) + earnings down >= 5% in 12M."""
     if iid not in CYCLICAL or s.get("eps12") is None: return False
-    cheap = s["z"] < -0.5 or (s.get("rz") is not None and s["rz"] < -0.5)
+    cheap = s["z"] < -0.5 or (s.get("rz") is not None and s["rz"] < -0.5) \
+        or (iid in BOOK and s.get("bz") is not None and s["bz"] < -0.5)
     return s["rel24"] < -0.10 and cheap and s["eps12"] <= -0.05
 
 def hc_evidence(hist):
@@ -240,7 +267,7 @@ def run(root):
                      "turning": "3M return ahead of Nifty 50", "hot": "24M ahead >20% and P/E z > 0.5",
                      "exit": "P/E z > 2"},
            "evidence": evidence(hist), "hc_evidence": hc_evidence(hist),
-           "hc_rule": "Cyclical sector + 24M trails Nifty 50 by >10% + cheap (P/E z < -0.5 vs own 10y, or vs Nifty) + earnings down >=5% in 12M. Hold 12 months.",
+           "hc_rule": "Cyclical sector + 24M trails Nifty 50 by >10% + cheap (P/E z < -0.5 vs own 10y, or vs Nifty; for banks/fin services/metals/commodities P/B z < -0.5 also counts) + earnings down >=5% in 12M. Hold 12 months.",
            "items": []}
     for iid, (label, group, _, _) in IDX.items():
         if iid == "nifty50": continue
@@ -252,6 +279,7 @@ def run(root):
                              "dry": dry, "cheap": cheap, "turning": turn,
                              "hc": is_hc(iid, s), "cyclical": iid in CYCLICAL,
                              "rpe_z": None if s.get("rz") is None else round(s["rz"], 2),
+                             "pb_z": None if s.get("bz") is None else round(s["bz"], 2),
                              "eps12": None if s.get("eps12") is None else round(100 * s["eps12"], 1),
                              "pe": round(s["pe"], 1), "pe_median": round(s["pe_median"], 1), "pe_z": round(s["z"], 2),
                              "rel3": round(100 * s["rel3"], 1), "rel6": round(100 * s["rel6"], 1), "rel24": round(100 * s["rel24"], 1)})
