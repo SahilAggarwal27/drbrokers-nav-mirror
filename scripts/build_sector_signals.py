@@ -196,6 +196,34 @@ def evidence(hist):
     return {k: {"n": len(v), "avg": round(100 * st.mean(v), 1), "median": round(100 * st.median(v), 1),
                 "beat_pct": round(100 * sum(x > 0 for x in v) / len(v))} for k, v in buckets.items() if len(v) >= 5}
 
+def live_log(root, hist, items, t):
+    """Forward (live) record, started Dec-2026: once per month, snapshot each sector's call with its TRI and
+    Nifty 50 TRI; 12 months later score it (beat Nifty or not). Never rewritten, so it is an honest track record."""
+    p = os.path.join(root, "data", "history", "_hc_log.json")
+    try: log = json.load(open(p))
+    except Exception: log = {"started": t, "calls": []}
+    N = hist["nifty50"]["tri"]
+    have = {(c["month"], c["id"]) for c in log["calls"]}
+    for i in items:
+        if i.get("call") == "INSUFFICIENT HISTORY" or (t, i["id"]) in have: continue
+        T = hist.get(i["id"], {}).get("tri", {})
+        if t not in T or t not in N: continue
+        log["calls"].append({"month": t, "id": i["id"], "label": i["label"], "call": i["call"], "hc": bool(i.get("hc")),
+                             "sip_cheap": bool(i.get("cheap")) or (i.get("rpe_z") is not None and i["rpe_z"] < -0.5),
+                             "tri": T[t], "nifty": N[t]})
+    for c in log["calls"]:
+        f = sh(c["month"], -12); T = hist.get(c["id"], {}).get("tri", {})
+        if "rel12" not in c and f in T and f in N:
+            c["rel12"] = round(100 * ((T[f] / c["tri"]) / (N[f] / c["nifty"]) - 1), 2)
+    with open(p, "w") as fh: json.dump(log, fh, separators=(",", ":"))
+    def summ(sel):
+        v = [c for c in log["calls"] if sel(c)]; r = [c["rel12"] for c in v if "rel12" in c]
+        return {"signals": len(v), "resolved": len(r), "beat_pct": round(100 * sum(x > 0 for x in r) / len(r)) if r else None,
+                "median": round(st.median(r), 1) if r else None,
+                "open": sorted({c["label"] for c in v if "rel12" not in c and c["month"] == t})}
+    return {"started": log["started"], "high_conviction": summ(lambda c: c["hc"]),
+            "sip_cheap": summ(lambda c: c["sip_cheap"]), "enter_old": summ(lambda c: c["call"] == "ENTER")}
+
 def run(root):
     p = os.path.join(root, "data", "history", "_sector_hist.dat")
     try: hist = json.load(open(p))
@@ -229,6 +257,8 @@ def run(root):
                              "rel3": round(100 * s["rel3"], 1), "rel6": round(100 * s["rel6"], 1), "rel24": round(100 * s["rel24"], 1)})
     order = {"ENTER": 0, "WAIT FOR TURN": 1, "WATCH (cheap)": 2, "NEUTRAL": 3, "AVOID / TRIM": 4, "EXPENSIVE — NO NEW MONEY": 5, "INSUFFICIENT HISTORY": 6}
     out["items"].sort(key=lambda x: (order.get(x["call"], 9), x.get("pe_z", 0)))
+    try: out["live"] = live_log(root, hist, out["items"], t)
+    except Exception as e: print(f"  sector-signals live log skipped: {e}")
     with open(os.path.join(root, "docs", "sector-signals.json"), "w") as fh:
         json.dump(out, fh, separators=(",", ":"))
     print("  sector-signals: " + ", ".join(f"{i['label']}={i['call']}" for i in out["items"][:6]))
