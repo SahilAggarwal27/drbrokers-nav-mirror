@@ -220,14 +220,15 @@ SIP_PATCHES = [
   // 11-Dec-2026 (20-yr backtest 2007-26): LUMPSUM only on the HIGH-CONVICTION BUY (~80% beat Nifty 12M);
   // SIP follows cheapness (cheap-sector SIPs beat a Nifty SIP ~67% at 36M). Old ENTER no longer means lumpsum.
   const hc = !!(s && s.hc);
-  // 16-Dec-2026 SIP tiers from sector-signals.json (backtest 2007-23, 24M SIP valued at 36M vs Nifty SIP):
-  // strong 82% · top (2 cheapest vs Nifty) 71% · core = size segments · none = continue, no new
-  const tier = s && s.sip_tier ? s.sip_tier : (/smallcap|midcap|largecap|flexi|multi|elss|intl|international|value|contra|focus/i.test(secId) ? "core" : "none");
+  // 16-Dec-2026 FINAL SIP tiers from sector-signals.json (backtest 2007-23, 24M SIP valued at 36M vs Nifty SIP):
+  // strong = contra SIP (earnings bottom 80% / bled & turning 85%) · top = 2 cheapest vs Nifty AND beating Nifty 87% · core = size segments · none = continue, no new
+  // International: overseas index has no P/E, and it is at a 10-yr high -> continue existing SIPs, no new money.
+  const tier = s && s.sip_tier ? s.sip_tier : (/intl|international|nasdaq|overseas/i.test(secId) ? "none" : /smallcap|midcap|largecap|flexi|multi|elss|value|contra|focus/i.test(secId) ? "core" : "none");
   if(/AVOID|TRIM|EXIT/.test(L)) sip = ["⏸ NO NEW SIP", B];
   else if(/EXPENSIVE/.test(L)) sip = ["⏸ CONTINUE, no new", W];
   else if(tier === "core") sip = ["🧱 CORE — SIP anytime", N];
-  else if(tier === "strong") sip = ["⭐ START / STEP-UP SIP", G];
-  else if(tier === "top") sip = ["✅ TOP SIP PICK", G];
+  else if(tier === "strong") sip = ["⭐ CONTRA SIP — " + ((s && s.contra) || "start / step-up"), G];
+  else if(tier === "top") sip = ["✅ START SIP — cheap + turning", G];
   else sip = ["▶ CONTINUE, no new", N];
   if(hc) lump = ["⭐ DEPLOY (or STP 3M) · high-conviction", G];
   else if(/AVOID|TRIM|EXIT/.test(L)) lump = ["🔴 TRIM / EXIT", B];

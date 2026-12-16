@@ -159,7 +159,8 @@ def signals_at(hist, iid, t):
     sd = st.pstdev(ph) or 1e-9
     rel = lambda a: (T[t] / T[a]) / (N[t] / N[a]) - 1
     out = {"z": (P[t] - st.mean(ph)) / sd, "pe": P[t], "pe_median": st.median(ph),
-           "rel3": rel(sh(t, 3)), "rel6": rel(sh(t, 6)), "rel24": rel(sh(t, 24)), "rz": None, "eps12": None}
+           "rel3": rel(sh(t, 3)), "rel6": rel(sh(t, 6)), "rel24": rel(sh(t, 24)), "rz": None, "eps12": None,
+           "rel12": rel(sh(t, 12)) if sh(t, 12) in T and sh(t, 12) in N else None}
     NP = hist["nifty50"]["pe"]
     rw = [P[k] / NP[k] for k in P if sh(t, 120) <= k <= t and k in NP and NP[k]]
     if t in NP and NP[t] and len(rw) >= 48:
@@ -283,12 +284,18 @@ def run(root):
                              "pb_z": None if s.get("bz") is None else round(s["bz"], 2),
                              "eps12": None if s.get("eps12") is None else round(100 * s["eps12"], 1),
                              "pe": round(s["pe"], 1), "pe_median": round(s["pe_median"], 1), "pe_z": round(s["z"], 2),
-                             "rel3": round(100 * s["rel3"], 1), "rel6": round(100 * s["rel6"], 1), "rel24": round(100 * s["rel24"], 1)})
-    # SIP tiers (16-Dec-2026; 24M SIP valued at 36M vs Nifty SIP, 2007-23; design 2007-15 / test 2016-23):
-    #   strong : cyclical + cheap (P/E, rel P/E, or P/B for book sectors) + earnings down >=5%  -> 82% beat (65% / 87%)
-    #   top    : the 2 sectors cheapest vs Nifty's P/E (relative P/E z)                          -> 71% beat (64% / 79%)
-    #   core   : size segments (Large / Mid / Small / Flexi) — SIP anytime, no timing signal
-    #   none   : everything else -> continue existing SIPs; random-sector baseline was 57%
+                             "rel3": round(100 * s["rel3"], 1), "rel6": round(100 * s["rel6"], 1), "rel24": round(100 * s["rel24"], 1),
+                             "rel12": None if s.get("rel12") is None else round(100 * s["rel12"], 1)})
+    # SIP tiers (final, 16-Dec-2026; 24M SIP valued at 36M vs the same SIP in Nifty 50 TRI, SIP starts 2007-23):
+    #   strong : CONTRA SIP — cyclical + cheap (P/E, rel P/E, or P/B for book sectors) + still lagging Nifty
+    #            (avg of 12M & 24M rel return < 0) + earnings down >=5%                  -> 80% beat (2007-15 65% / 2016-23 85%)
+    #   top    : VALUE + TREND — one of the 2 sectors cheapest vs Nifty's P/E AND already beating Nifty
+    #            (avg of 12M & 24M rel return >= 0)                                       -> 87% beat (83% / 91%)
+    #            OR BLED & TURNING — cheap + >20% behind Nifty over 24M + ahead of Nifty over the last 6M
+    #            -> 85% beat 2007-23 (71% / 100%), 100% of 19 signals 2015-23 (only ~18 sector-years — small sample)
+    #   none   : everything else -> continue existing SIPs, no new (random sector 58%; cheap-but-lagging 62%)
+    #   Never a new SIP when a sector is >20% ahead of Nifty over 24M (56% beat — no better than random).
+    #   core   : size segments (Large / Mid / Small / Flexi) — SIP at the allocation weights
     secs = [i for i in out["items"] if i.get("group") == "sector" and i.get("rpe_z") is not None]
     top2 = {i["id"] for i in sorted(secs, key=lambda x: x["rpe_z"])[:2]}
     for i in out["items"]:
@@ -296,12 +303,20 @@ def run(root):
         if i.get("call") in ("INSUFFICIENT HISTORY",) or i.get("call", "").startswith(("AVOID", "EXPENSIVE")): i["sip_tier"] = "none"; continue
         cheap = (i.get("pe_z") is not None and i["pe_z"] < -0.5) or (i.get("rpe_z") is not None and i["rpe_z"] < -0.5) \
             or (i["id"] in BOOK and i.get("pb_z") is not None and i["pb_z"] < -0.5)
-        if i["id"] in CYCLICAL and cheap and i.get("eps12") is not None and i["eps12"] <= -5: i["sip_tier"] = "strong"
-        elif i["id"] in top2: i["sip_tier"] = "top"
+        trend = None if i.get("rel12") is None or i.get("rel24") is None else (i["rel12"] + i["rel24"]) / 2
+        i["trend"] = None if trend is None else round(trend, 1)
+        if i.get("rel24") is not None and i["rel24"] > 20: i["sip_tier"] = "none"; i["run_up"] = True
+        elif i["id"] in CYCLICAL and cheap and trend is not None and trend < 0 and i.get("eps12") is not None and i["eps12"] <= -5:
+            i["sip_tier"] = "strong"; i["contra"] = "earnings bottom"
+        elif cheap and i.get("rel24") is not None and i["rel24"] < -20 and i.get("rel6") is not None and i["rel6"] >= 0:
+            i["sip_tier"] = "strong"; i["contra"] = "bled & turning"
+        elif i["id"] in top2 and trend is not None and trend >= 0: i["sip_tier"] = "top"
         else: i["sip_tier"] = "none"
-    out["sip_rule"] = {"strong": "cyclical + cheap + earnings down >=5% (82% beat a Nifty SIP)",
-                       "top": "2 sectors cheapest vs Nifty P/E (71% beat a Nifty SIP)",
-                       "core": "size segment: SIP anytime", "none": "continue existing SIPs, no new"}
+    out["sip_rule"] = {"strong": "Contra SIP: cyclical + cheap + still lagging Nifty + earnings down >=5% (80% beat a Nifty SIP), "
+                                 "or cheap + >20% behind Nifty (24M) + ahead of Nifty over 6M (85%)",
+                       "top": "Value + trend: 2 cheapest vs Nifty P/E that are already beating Nifty (87% beat a Nifty SIP)",
+                       "core": "size segment: SIP at allocation weights",
+                       "none": "continue existing SIPs, no new (incl. any sector >20% ahead of Nifty over 24M)"}
     order = {"ENTER": 0, "WAIT FOR TURN": 1, "WATCH (cheap)": 2, "NEUTRAL": 3, "AVOID / TRIM": 4, "EXPENSIVE — NO NEW MONEY": 5, "INSUFFICIENT HISTORY": 6}
     out["items"].sort(key=lambda x: (order.get(x["call"], 9), x.get("pe_z", 0)))
     try: out["live"] = live_log(root, hist, out["items"], t)
