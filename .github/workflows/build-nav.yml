@@ -20,10 +20,32 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # Pick the build size. Scheduled runs are always full. A push that only touches page-patch
+      # files -> "patch" (~2-3 min); signal builders too -> "signals"; anything else -> "full".
+      - name: Choose build mode
+        id: mode
+        run: |
+          MODE=full
+          if [ "${{ github.event_name }}" = "push" ]; then
+            BEFORE="${{ github.event.before }}"
+            git fetch --depth=1 origin "$BEFORE" 2>/dev/null || true
+            CH=$(git diff --name-only "$BEFORE" HEAD 2>/dev/null || git diff --name-only HEAD~1 HEAD)
+            echo "Changed files:"; echo "$CH"
+            PATCH_RE='^scripts/(patch_sector_page|patch_dashboard_page|wl_patches|range_patches|intl_patches)\.py$'
+            SIG_RE='^scripts/(patch_sector_page|patch_dashboard_page|wl_patches|range_patches|intl_patches|build_sector_signals|build_theme_funds|build_fund_signals)\.py$'
+            if [ -n "$CH" ] && ! echo "$CH" | grep -qvE "$PATCH_RE"; then MODE=patch
+            elif [ -n "$CH" ] && ! echo "$CH" | grep -qvE "$SIG_RE"; then MODE=signals; fi
+          fi
+          echo "Build mode: $MODE"
+          echo "mode=$MODE" >> "$GITHUB_OUTPUT"
       - name: Build NAV mirror
+        env:
+          NAV_MODE: ${{ steps.mode.outputs.mode }}
         run: python scripts/build_nav.py
       - name: Commit accumulated history
         run: |
