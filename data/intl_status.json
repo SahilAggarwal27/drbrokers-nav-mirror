@@ -1,5 +1,5 @@
 {
-  "as_of": "2026-12-16",
+  "as_of": "2026-12-23",
   "help": "Edit when an AMC opens/closes a scheme. Values: open | limited | closed | suspended (suspended = existing SIPs also stopped). Any scheme not listed is treated as closed. ETFs trade on the exchange regardless.",
   "sources": [
     "Value Research, 11-Dec-2026 (status as on 9-Dec; Nippon Japan/Taiwan/US Equity Opportunities existing SIPs stop from 12-Dec)",
